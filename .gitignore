@@ -1,0 +1,10 @@
+# Rust
+backend/target/
+# Secrets
+backend/.env
+# Node / Electron
+desktop/node_modules/
+desktop/dist/
+# OS / editor
+.DS_Store
+Thumbs.db
