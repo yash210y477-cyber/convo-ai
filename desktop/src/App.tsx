@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  getSettings,
   getSuggestions,
   suggestionCards,
   type Provider,
+  type Settings,
   type Suggestion,
   type Tone,
 } from "./api";
@@ -20,6 +22,8 @@ export default function App() {
   const [copied, setCopied] = useState<string | null>(null);
   const [privacyOn, setPrivacyOn] = useState(true);
   const [shortcut, setShortcut] = useState({ keys: "Ctrl+Shift+E", ok: true });
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const requestId = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -60,6 +64,23 @@ export default function App() {
     },
     [],
   );
+
+  // Load backend settings when the page opens.
+  useEffect(() => {
+    let active = true;
+    void getSettings()
+      .then((info) => {
+        if (active) setSettings(info);
+      })
+      .catch((e) => {
+        if (active) {
+          setSettingsError(e instanceof Error ? e.message : "Could not load settings");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Privacy switch and shortcut status come from the desktop app.
   useEffect(() => {
@@ -130,6 +151,16 @@ export default function App() {
           </div>
         </div>
         <div className="controls">
+          {settings && (
+            <span className="pill" title={`${settings.cloud_base_url} | ${settings.ollama_url}`}>
+              Cloud AI: {settings.cloud_configured ? "ready" : "not set"}
+            </span>
+          )}
+          {settingsError && (
+            <span className="pill" title={settingsError}>
+              Backend: offline
+            </span>
+          )}
           <label>
             Provider
             <select

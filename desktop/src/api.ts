@@ -1,6 +1,21 @@
-const API_BASE = "http://127.0.0.1:8787";
+const API_BASE = "https://convo-ai-backend-us2u.onrender.com";
 
 export type Provider = "auto" | "cloud" | "local";
+
+export interface Settings {
+  default_provider: Provider;
+  cloud_configured: boolean;
+  cloud_base_url: string;
+  cloud_model: string;
+  ollama_url: string;
+  ollama_model: string;
+}
+
+export async function getSettings(): Promise<Settings> {
+  const res = await fetch(`${API_BASE}/api/v1/settings`);
+  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+  return (await res.json()) as Settings;
+}
 export type Tone = "both" | "casual" | "professional";
 
 export interface Suggestion {
