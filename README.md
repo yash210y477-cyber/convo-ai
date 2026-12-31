@@ -155,6 +155,10 @@ CLOUD_MODEL=gpt-4o-mini
 
 The key stays in the backend. It never goes to the Electron or React code.
 
+For OpenRouter, use `CLOUD_BASE_URL=https://openrouter.ai/api/v1` and a model name like `google/gemma-4-31b-it:free`.
+
+Cloud model fallback: if a cloud model fails, hits a rate limit, or takes longer than 25 seconds, the backend tries the next model in the background. Set the order with `CLOUD_FALLBACK_MODELS` (comma-separated models to try after `CLOUD_MODEL`), or with `CLOUD_MODELS` (the full list). For OpenRouter, when both are empty, the backend uses default free models.
+
 `provider = auto` uses cloud first, then local Ollama. If both are not ready, the app shows an error and tells you what to set.
 
 ### 4. Desktop app

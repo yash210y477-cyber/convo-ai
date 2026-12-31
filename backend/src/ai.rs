@@ -1,9 +1,14 @@
+use std::time::Duration;
+
 use reqwest::Client;
 use serde_json::{json, Value};
 
 use crate::config::Config;
 use crate::models::{ApiError, RawSuggestion, Suggestion};
 use crate::prompts;
+
+// One cloud model gets this much time. After that, the backend tries the next model.
+const CLOUD_MODEL_TIMEOUT: Duration = Duration::from_secs(25);
 
 /// Ask the selected AI provider for suggestions.
 /// Provider: "auto" (default), "cloud" or "local".
@@ -47,6 +52,8 @@ pub async fn generate(
     }
 }
 
+// Try each cloud model in order. If one fails (rate limit, error or timeout),
+// try the next one. Return the first good answer.
 async fn cloud(
     client: &Client,
     config: &Config,
@@ -59,12 +66,56 @@ async fn cloud(
         ));
     }
 
+    let mut errors: Vec<String> = Vec::new();
+    for model in &config.cloud_models {
+        match cloud_with_model(client, config, model, text, tone).await {
+            Ok(s) => {
+                println!("cloud suggestion from model: {model}");
+                return Ok(s);
+            }
+            Err(e) => {
+                println!("cloud model {model} failed: {}", e.message);
+                errors.push(format!("{model}: {}", e.message));
+            }
+        }
+    }
+
+    Err(ApiError::bad_gateway(format!(
+        "all cloud models failed ({})",
+        errors.join("; ")
+    )))
+}
+
+async fn cloud_with_model(
+    client: &Client,
+    config: &Config,
+    model: &str,
+    text: &str,
+    tone: &str,
+) -> Result<Suggestion, ApiError> {
+    let attempt = cloud_request(client, config, model, text, tone);
+    match tokio::time::timeout(CLOUD_MODEL_TIMEOUT, attempt).await {
+        Ok(result) => result,
+        Err(_) => Err(ApiError::bad_gateway(format!(
+            "no answer in {}s",
+            CLOUD_MODEL_TIMEOUT.as_secs()
+        ))),
+    }
+}
+
+async fn cloud_request(
+    client: &Client,
+    config: &Config,
+    model: &str,
+    text: &str,
+    tone: &str,
+) -> Result<Suggestion, ApiError> {
     let url = format!(
         "{}/chat/completions",
         config.cloud_base_url.trim_end_matches('/')
     );
     let body = json!({
-        "model": config.cloud_model,
+        "model": model,
         "temperature": 0.3,
         "messages": [
             { "role": "system", "content": prompts::system_prompt(tone) },

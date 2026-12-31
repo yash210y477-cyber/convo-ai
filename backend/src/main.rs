@@ -37,7 +37,7 @@ async fn main() {
     let addr = format!("{}:{}", config.host, config.port);
 
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(45))
+        .timeout(Duration::from_secs(90))
         .build()
         .expect("failed to build HTTP client");
     let local_client = reqwest::Client::builder()
@@ -89,6 +89,7 @@ async fn settings(State(state): State<AppState>) -> Json<Value> {
         "cloud_configured": c.cloud_ready(),
         "cloud_base_url": c.cloud_base_url,
         "cloud_model": c.cloud_model,
+        "cloud_models": c.cloud_models,
         "ollama_url": c.ollama_url,
         "ollama_model": c.ollama_model
     }))
