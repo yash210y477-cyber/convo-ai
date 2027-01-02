@@ -11,7 +11,8 @@ use serde::Serialize;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder, Wry,
+    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, State, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, Wry,
 };
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
@@ -34,6 +35,19 @@ use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadI
 
 const SHORTCUT: &str = "Ctrl+Shift+E";
 const TRAY_ID: &str = "convo-tray";
+
+fn debug_log(message: &str) {
+    if std::env::var_os("CONVO_DEBUG").is_some() {
+        if let Ok(mut path) = std::env::temp_dir().into_os_string().into_string() {
+            path.push_str("convo-tauri-debug.log");
+            if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+                use std::io::Write;
+                let _ = writeln!(file, "{message}");
+            }
+        }
+    }
+    eprintln!("{message}");
+}
 
 #[derive(Clone, Serialize)]
 struct FloatingState {
@@ -59,6 +73,7 @@ struct ReplaceResult {
 struct AppState {
     privacy_on: AtomicBool,
     capturing: AtomicBool,
+    floating_focused: AtomicBool,
     target_hwnd: Mutex<isize>,
     floating_state: Mutex<Option<FloatingState>>,
     settings_path: PathBuf,
@@ -175,23 +190,63 @@ fn paste_into(_hwnd: isize) -> bool {
 
 // ---- Window helpers ----
 
+fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("Convo AI")
+        .inner_size(1100.0, 760.0)
+        .min_inner_size(820.0, 560.0)
+        .build()
+}
+
 fn show_main_window(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.unminimize();
-        let _ = win.show();
-        let _ = win.set_focus();
-    }
+    let win = match app.get_webview_window("main") {
+        Some(win) => win,
+        None => match create_main_window(app) {
+            Ok(win) => win,
+            Err(err) => {
+                eprintln!("Could not open the main window: {err}");
+                return;
+            }
+        },
+    };
+    let _ = win.unminimize();
+    let _ = win.show();
+    let _ = win.set_focus();
+}
+
+fn create_floating_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    WebviewWindowBuilder::new(
+        app,
+        "floating",
+        WebviewUrl::App("index.html#floating".into()),
+    )
+    .title("Convo AI")
+    .inner_size(440.0, 580.0)
+    .min_inner_size(380.0, 320.0)
+    .decorations(false)
+    .resizable(true)
+    .maximizable(false)
+    .minimizable(false)
+    .skip_taskbar(true)
+    .always_on_top(true)
+    .visible(false)
+    .build()
 }
 
 fn hide_floating(app: &AppHandle) {
+    debug_log("hide_floating called");
     if let Some(state) = app.try_state::<AppState>() {
         *state.floating_state.lock().unwrap() = None;
         *state.target_hwnd.lock().unwrap() = 0;
-    }
-    if let Some(win) = app.get_webview_window("floating") {
-        let _ = win.hide();
+        state.floating_focused.store(false, Ordering::SeqCst);
     }
     let _ = app.emit("floating:reset", ());
+    if let Some(win) = app.get_webview_window("floating") {
+        // Destroy the popup when it closes. WebView2 keeps memory only while a
+        // window is open, so the app stays light between uses.
+        debug_log("destroying floating window");
+        let _ = win.destroy();
+    }
 }
 
 #[cfg(windows)]
@@ -239,13 +294,22 @@ fn move_near_cursor(_win: &tauri::WebviewWindow) {}
 fn show_floating(app: &AppHandle, payload: FloatingState) {
     if let Some(state) = app.try_state::<AppState>() {
         *state.floating_state.lock().unwrap() = Some(payload.clone());
+        state.floating_focused.store(false, Ordering::SeqCst);
     }
-    if let Some(win) = app.get_webview_window("floating") {
-        move_near_cursor(&win);
-        let _ = app.emit("floating:state", &payload);
-        let _ = win.show();
-        let _ = win.set_focus();
-    }
+    let win = match app.get_webview_window("floating") {
+        Some(win) => win,
+        None => match create_floating_window(app) {
+            Ok(win) => win,
+            Err(err) => {
+                eprintln!("Could not open the popup window: {err}");
+                return;
+            }
+        },
+    };
+    move_near_cursor(&win);
+    let _ = app.emit("floating:state", &payload);
+    let _ = win.show();
+    let _ = win.set_focus();
 }
 
 // Triggered only by the global shortcut. Nothing is read in the background.
@@ -338,6 +402,7 @@ fn privacy_set(app: AppHandle, state: State<AppState>, on: bool) -> bool {
     write_settings(&state.settings_path, &data);
 
     if !on {
+        debug_log("privacy_set off");
         hide_floating(&app);
     }
     let _ = app.emit("privacy:changed", on);
@@ -361,6 +426,7 @@ fn floating_copy(value: String) -> Result<bool, String> {
 
 #[tauri::command]
 fn floating_replace(app: AppHandle, state: State<AppState>, value: String) -> ReplaceResult {
+    debug_log("floating_replace command");
     if !state.privacy_on.load(Ordering::SeqCst) {
         return ReplaceResult {
             ok: false,
@@ -413,6 +479,7 @@ fn floating_replace(app: AppHandle, state: State<AppState>, value: String) -> Re
 
 #[tauri::command]
 fn floating_close(app: AppHandle) {
+    debug_log("floating_close command");
     hide_floating(&app);
 }
 
@@ -450,6 +517,7 @@ fn main() {
             app.manage(AppState {
                 privacy_on: AtomicBool::new(privacy_on),
                 capturing: AtomicBool::new(false),
+                floating_focused: AtomicBool::new(false),
                 target_hwnd: Mutex::new(0),
                 floating_state: Mutex::new(None),
                 settings_path: settings_path.clone(),
@@ -465,30 +533,11 @@ fn main() {
                 let _ = autolaunch.disable();
             }
 
-            // The floating popup window. It stays hidden until the shortcut is pressed.
-            WebviewWindowBuilder::new(
-                app,
-                "floating",
-                WebviewUrl::App("index.html#floating".into()),
-            )
-            .title("Convo AI")
-            .inner_size(440.0, 580.0)
-            .min_inner_size(380.0, 320.0)
-            .decorations(false)
-            .resizable(true)
-            .maximizable(false)
-            .minimizable(false)
-            .skip_taskbar(true)
-            .always_on_top(true)
-            .visible(false)
-            .build()?;
-
-            // `--window` opens the main window at start. Without it, the app starts hidden in the tray.
+            // Windows are created only when needed (popup on shortcut, main on tray click),
+            // so the tray idle state uses almost no memory.
+            // `--window` opens the main window at start.
             if std::env::args().any(|a| a == "--window") {
-                if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.show();
-                    let _ = win.set_focus();
-                }
+                show_main_window(&handle);
             }
 
             // Global shortcut: Ctrl+Shift+E.
@@ -597,13 +646,31 @@ fn main() {
                     let _ = window.hide();
                 }
             }
+            tauri::WindowEvent::Focused(true) if window.label() == "floating" => {
+                debug_log("floating focused=true");
+                window
+                    .app_handle()
+                    .state::<AppState>()
+                    .floating_focused
+                    .store(true, Ordering::SeqCst);
+            }
             tauri::WindowEvent::Focused(false) if window.label() == "floating" => {
+                debug_log("floating focused=false");
                 // A small assistant window should not stay open while the user works elsewhere.
+                // Ignore the focus event that comes while the new window is still starting.
                 let app = window.app_handle().clone();
                 thread::spawn(move || {
                     thread::sleep(Duration::from_millis(120));
+                    let state = app.state::<AppState>();
+                    if !state.floating_focused.load(Ordering::SeqCst) {
+                        debug_log("blur ignored: never focused");
+                        return;
+                    }
                     if let Some(win) = app.get_webview_window("floating") {
-                        if win.is_visible().unwrap_or(false) && !win.is_focused().unwrap_or(false) {
+                        let visible = win.is_visible().unwrap_or(false);
+                        let focused = win.is_focused().unwrap_or(false);
+                        debug_log(&format!("blur check: visible={visible} focused={focused}"));
+                        if visible && !focused {
                             hide_floating(&app);
                         }
                     }
@@ -620,7 +687,20 @@ fn main() {
             floating_close
         ]);
 
-    if let Err(err) = builder.run(tauri::generate_context!()) {
-        eprintln!("Could not start Convo AI: {err}");
-    }
+    let app = match builder.build(tauri::generate_context!()) {
+        Ok(app) => app,
+        Err(err) => {
+            eprintln!("Could not start Convo AI: {err}");
+            return;
+        }
+    };
+
+    // Keep running in the tray when no window is open.
+    app.run(|_app, event| {
+        if let RunEvent::ExitRequested { api, code, .. } = event {
+            if code.is_none() {
+                api.prevent_exit();
+            }
+        }
+    });
 }

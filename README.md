@@ -185,6 +185,17 @@ The app is `convo-ai\desktop\src-tauri\target\release\convo-ai-desktop.exe`. Run
 .\target\release\convo-ai-desktop.exe
 ```
 
+If the build fails in `windres` with `No such file or directory` and your folder path has spaces, map a drive letter for the build:
+
+```powershell
+subst Q: "C:\Users\<you>\Convo AI"
+cd Q:\convo-ai\desktop\src-tauri
+cargo build --release
+subst Q: /D
+```
+
+The exe is in the same folder.
+
 It starts hidden in the tray, and `Ctrl+Shift+E` works at once. Click the tray icon to open the main window. Use **Quit Convo AI** in the tray menu to stop the app.
 
 To open the main window at start, add `--window`. The app sets itself to start with Windows (tray only). Turn this off with **Start with Windows** in the tray menu.

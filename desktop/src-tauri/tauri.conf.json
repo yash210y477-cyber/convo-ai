@@ -8,18 +8,7 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [
-      {
-        "label": "main",
-        "title": "Convo AI",
-        "width": 1100,
-        "height": 760,
-        "minWidth": 820,
-        "minHeight": 560,
-        "visible": false,
-        "backgroundColor": "#0f0f1a"
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }
