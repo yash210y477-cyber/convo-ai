@@ -83,6 +83,16 @@ export default function Floating() {
     [reset, run],
   );
 
+  // Esc closes the popup.
+  useEffect(() => {
+    if (!bridge) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") bridge?.floating.close();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   useEffect(() => {
     if (!bridge) return;
     let active = true;

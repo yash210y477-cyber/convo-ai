@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Default permissions for the Convo AI windows",
+  "windows": ["main", "floating"],
+  "permissions": ["core:default"]
+}

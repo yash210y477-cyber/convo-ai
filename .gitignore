@@ -1,8 +1,10 @@
 # Rust
 backend/target/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
 # Secrets
 backend/.env
-# Node / Electron
+# Node / desktop build output
 desktop/node_modules/
 desktop/dist/
 # OS / editor

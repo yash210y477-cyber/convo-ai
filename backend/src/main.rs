@@ -52,12 +52,16 @@ async fn main() {
         local_client,
     };
 
-    // Only the Convo AI desktop page may call this local server.
-    // "null" is the origin that Electron sends when it loads the built page from a file.
+    // Only the Convo AI desktop page may call this server.
+    // Tauri (WebView2) sends tauri.localhost as the origin. "null" is the origin
+    // that Electron sends when it loads the built page from a file.
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list([
             HeaderValue::from_static("http://127.0.0.1:5173"),
             HeaderValue::from_static("http://localhost:5173"),
+            HeaderValue::from_static("http://tauri.localhost"),
+            HeaderValue::from_static("https://tauri.localhost"),
+            HeaderValue::from_static("tauri://localhost"),
             HeaderValue::from_static("null"),
         ]))
         .allow_methods([Method::GET, Method::POST])

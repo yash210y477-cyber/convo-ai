@@ -11,7 +11,7 @@ This starter shows better English while you write. The app shows suggestions and
 - Three suggestions for each sentence: Corrected, Natural, Professional
 - Extra alternatives and a short "Why?" explanation
 - Automatic suggestions after a short typing pause, or `Ctrl+Enter` to ask now
-- Desktop app: Electron + React + Vite + TypeScript
+- Desktop app: Tauri (Rust) + React + Vite + TypeScript (uses Windows WebView2)
 - Windows floating assistant: select text in another app, press `Ctrl+Shift+E`, then choose Copy or Replace
 - Privacy switch (ON/OFF) that is saved: when OFF, the shortcut is paused and no selected text is read
 
@@ -19,7 +19,7 @@ Not in this version: history, Android and iOS keyboards. These come in the next 
 
 ## Floating assistant (Windows)
 
-1. Start the backend and the desktop app.
+1. Start the desktop app (`convo-ai-desktop.exe`). The app starts in the tray with no window. Look for the Convo AI icon near the clock.
 2. Select text in any app (for example, a mail client or a chat window).
 3. Press `Ctrl+Shift+E`. A small Convo AI window appears near the mouse.
 4. Choose **Copy** to put a suggestion on the clipboard, or **Replace** to put it back in the other app.
@@ -49,14 +49,18 @@ convo-ai/
 │       ├── models.rs        request / response types
 │       ├── prompts.rs       system prompt for the AI
 │       └── ai.rs            cloud + local AI calls
-├── desktop/                 Electron + React app
-│   ├── electron/
-│   │   ├── main.js            windows, shortcut, privacy, capture/paste
-│   │   ├── preload.js         safe bridge to the page
-│   │   └── scripts/
-│   │       └── clipboard.ps1  sends Ctrl+C / Ctrl+V on Windows
+├── desktop/                 Tauri (Rust) + React app
+│   ├── src-tauri/           Rust desktop layer (Tauri)
+│   │   ├── src/main.rs      windows, shortcut, tray, privacy, capture/paste
+│   │   ├── capabilities/
+│   │   │   └── default.json
+│   │   ├── icons/
+│   │   ├── tauri.conf.json
+│   │   ├── build.rs
+│   │   └── Cargo.toml
 │   ├── src/
 │   │   ├── main.tsx
+│   │   ├── bridge.ts          safe bridge from the page to Tauri commands
 │   │   ├── App.tsx            main editor window
 │   │   ├── Floating.tsx       small floating assistant window
 │   │   ├── global.d.ts        types for the desktop bridge
@@ -153,7 +157,7 @@ CLOUD_BASE_URL=https://api.openai.com/v1
 CLOUD_MODEL=gpt-4o-mini
 ```
 
-The key stays in the backend. It never goes to the Electron or React code.
+The key stays in the backend. It never goes to the desktop or React code.
 
 For OpenRouter, use `CLOUD_BASE_URL=https://openrouter.ai/api/v1` and a model name like `google/gemma-4-31b-it:free`.
 
@@ -161,30 +165,35 @@ Cloud model fallback: if a cloud model fails, hits a rate limit, or takes longer
 
 `provider = auto` uses cloud first, then local Ollama. If both are not ready, the app shows an error and tells you what to set.
 
-### 4. Desktop app
+### 4. Desktop app (Tauri)
 
-Open a second terminal:
+The desktop window is made with Tauri. It uses the WebView2 runtime that is already in Windows 11, not its own Chrome. Memory use is much lower than Electron.
+
+Build the page, then build the Rust app:
 
 ```powershell
 cd convo-ai\desktop
 npm install
-npm run dev
+npm run build
+cd src-tauri
+cargo build --release
 ```
 
-The Convo AI window opens. Type a sentence and wait about a second.
-
-`npm start` runs the built page instead of the Vite dev server. Run `npm run build` first:
+The app is `convo-ai\desktop\src-tauri\target\release\convo-ai-desktop.exe`. Run it:
 
 ```powershell
-npm run build
-npm start
+.\target\release\convo-ai-desktop.exe
 ```
 
-If `npm run dev` or `npm start` says `Electron failed to install correctly`, run `node node_modules/electron/install.js` once. `npm install` also runs this step.
+It starts hidden in the tray, and `Ctrl+Shift+E` works at once. Click the tray icon to open the main window. Use **Quit Convo AI** in the tray menu to stop the app.
+
+To open the main window at start, add `--window`. The app sets itself to start with Windows (tray only). Turn this off with **Start with Windows** in the tray menu.
+
+`npm run app` builds and runs the app. `npm run dev` starts the Vite server for UI work only.
 
 ## Deploy the backend on Render
 
-Render can host the Rust backend as a web service. The Electron desktop app still runs on Windows.
+Render can host the Rust backend as a web service. The Tauri desktop app still runs on Windows.
 
 1. Push this folder to GitHub.
 2. In Render, choose **New → Web Service** and select the repository.
@@ -203,5 +212,5 @@ Notes:
 
 - The project name "Convo AI" is a proposal. Check trademarks and domains before public use.
 - Request limits: text must not be empty and must be 4000 characters or less.
-- The backend allows browser requests only from the Convo AI page (dev server or built file). It does not allow all origins.
+- The backend allows browser requests only from the Convo AI windows (Tauri `tauri.localhost`, the Vite dev server) and the old Electron page. It does not allow all origins.
 - Next phase: SQLite history and a learning profile, then the Android keyboard (IME) and the iOS keyboard extension.
